@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>心肌動作電位模擬 Cardiac Action Potential</title>
+<style>
+:root{--bg:#0f1420;--card:#1a2233;--ink:#e8edf7;--mut:#9fb0c9;--acc:#ff5d73;--acc2:#4cc9f0;--warn:#ffd166;--line:#2c3a55}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;background:var(--bg);color:var(--ink);line-height:1.6}
+header{padding:20px 16px 4px;max-width:1080px;margin:auto}
+h1{margin:0;font-size:1.55rem}
+.sub{color:var(--mut);margin:4px 0 0}
+main{max-width:1080px;margin:auto;padding:12px 16px 32px;display:grid;gap:14px}
+.disclaimer{background:#3a2b12;border:1px solid var(--warn);color:#ffe9b8;border-radius:10px;padding:10px 14px;font-size:.95rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{margin:0 0 8px;font-size:1.12rem}
+.card h3{margin:14px 0 6px;font-size:1rem}
+p{margin:6px 0}
+.mut{color:var(--mut);font-size:.92rem}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+button{background:#243252;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:7px 14px;cursor:pointer;font-size:.95rem}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+button:hover{filter:brightness(1.15)}
+canvas{width:100%;height:auto;display:block;background:#0b0f18;border:1px solid var(--line);border-radius:10px}
+.sliders{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px 22px;margin-top:8px}
+.sliders label{display:block;font-size:.95rem}
+.sliders output{color:var(--acc2);font-weight:700}
+input[type=range]{width:100%}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:10px}
+.stat{background:#121a2b;border:1px solid var(--line);border-radius:10px;padding:10px;text-align:center}
+.stat b{display:block;font-size:1.25rem;color:var(--acc2)}
+.stat span{font-size:.85rem;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:.93rem}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:.9rem;color:var(--mut);margin-top:6px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+footer{max-width:1080px;margin:auto;padding:0 16px 36px;color:var(--mut);font-size:.9rem}
+.chk{display:flex;gap:8px;align-items:center;margin-top:8px}
+@media(max-width:560px){h1{font-size:1.3rem}.stat b{font-size:1.05rem}}
+</style>
+</head>
+<body>
+<header>
+<h1>🫀 心肌動作電位模擬</h1>
+<p class="sub">Cardiac Action Potential Simulator — 離子通道、0–4 期、節律點與心室肌細胞（教學模型）</p>
+</header>
+<main>
+<div class="disclaimer" role="alert">⚠️ <strong>非醫療建議：</strong>本站僅供教育用途，非醫療建議，不能用於診斷或治療。所有數值皆為簡化教學模型的<strong>示意值</strong>，與真實病人或藥物反應無直接對應；身體不適請就醫。</div>
+
+<section class="card">
+<h2>模擬器</h2>
+<div class="btns" id="presets"></div>
+<canvas id="apCanvas" width="960" height="430" aria-label="膜電位對時間圖"></canvas>
+<div class="legend">
+<span><span class="dot" style="background:#ff5d73"></span>膜電位 Vm (mV)</span>
+<span><span class="dot" style="background:#8a97ad"></span>正常對照（虛線）</span>
+<span>圖上數字 0–4 為動作電位分期（示意位置）</span>
+</div>
+<div class="sliders">
+<label>細胞外鉀 [K⁺]ₒ：<output id="oKo"></output> mmol/L
+<input type="range" id="sKo" min="2" max="8" step="0.1" value="4"></label>
+<label>Na⁺ 通道可用率（Na 通道阻斷示意）：<output id="oNa"></output>%
+<input type="range" id="sNa" min="15" max="100" step="1" value="100"></label>
+<label>L 型 Ca²⁺ 電流強度：<output id="oCa"></output>%
+<input type="range" id="sCa" min="0" max="200" step="5" value="100"></label>
+<label>延遲整流 K⁺ 電流強度：<output id="oK"></output>%
+<input type="range" id="sK" min="15" max="160" step="5" value="100"></label>
+</div>
+<label class="chk"><input type="checkbox" id="chkBase" checked> 顯示正常心室肌對照曲線</label>
+<div class="stats" id="stats"></div>
+<p class="mut" id="note"></p>
+</section>
+
+<section class="card">
+<h2>離子電流軌跡（示意）</h2>
+<canvas id="curCanvas" width="960" height="330" aria-label="離子電流對時間圖"></canvas>
+<div class="legend">
+<span><span class="dot" style="background:#4cc9f0"></span>I<sub>Na</sub>（快速 Na⁺，圖軸截斷顯示）</span>
+<span><span class="dot" style="background:#ffd166"></span>I<sub>Ca,L</sub>（L 型 Ca²⁺）</span>
+<span><span class="dot" style="background:#80ed99"></span>I<sub>K</sub>+I<sub>K1</sub>（K⁺ 外流）</span>
+<span><span class="dot" style="background:#f72585"></span>I<sub>f</sub>（起搏電流，節律點細胞）</span>
+<span>負值＝內向電流（去極化），正值＝外向電流（再極化）</span>
+</div>
+</section>
+
+<section class="card">
+<h2>心室肌動作電位 0–4 期</h2>
+<table>
+<tr><th>期</th><th>主要離子流</th><th>發生什麼事</th></tr>
+<tr><td><strong>0 期</strong> 快速去極化</td><td>電壓門控 Na⁺ 通道大量開啟，I<sub>Na</sub> 內流</td><td>膜電位由約 −85 mV 衝向 +30 mV 上下；上升速率（dV/dt<sub>max</sub>）決定傳導速度，Na 通道阻斷會使其變慢。</td></tr>
+<tr><td><strong>1 期</strong> 早期快速再極化</td><td>Na⁺ 通道失活、短暫外向 K⁺ 電流 I<sub>to</sub></td><td>形成小凹口（notch）。本教學模型未獨立模擬 I<sub>to</sub>，凹口較不明顯。</td></tr>
+<tr><td><strong>2 期</strong> 高原期</td><td>L 型 Ca²⁺ 內流 ≈ K⁺ 外流，近乎平衡</td><td>Ca²⁺ 內流觸發肌漿網釋放 Ca²⁺（鈣誘發鈣釋放）造成收縮；長高原期使不反應期拉長，避免心肌強直收縮。</td></tr>
+<tr><td><strong>3 期</strong> 快速再極化</td><td>Ca²⁺ 通道關閉、延遲整流 K⁺ 電流（I<sub>Kr</sub>/I<sub>Ks</sub>）外流</td><td>K⁺ 通道阻斷或低血鉀會延遲再極化、拉長 APD 與 QT 間期。</td></tr>
+<tr><td><strong>4 期</strong> 靜止膜電位</td><td>內向整流 K⁺ 電流 I<sub>K1</sub> 主導，Na⁺/K⁺-ATPase 維持梯度</td><td>心室肌穩定在約 −85 mV；節律點細胞則無穩定靜止電位，靠 I<sub>f</sub> 等緩慢去極化自動起搏。</td></tr>
+</table>
+<h3>節律點（竇房結）vs 心室肌</h3>
+<p>竇房結細胞最大舒張電位約 −60 mV、無快速 I<sub>Na</sub>（0 期由 I<sub>Ca,L</sub> 驅動、上升較慢），4 期因 I<sub>f</sub>（funny current，過極化活化）與 Ca²⁺ 電流緩慢去極化到閾值，自動產生節律。試試上方「竇房結節律點」與「If 阻斷」預設，觀察心率變化（示意）。</p>
+<h3>血鉀異常（教育示意）</h3>
+<p><strong>高血鉀</strong>使 K⁺ 平衡電位 E<sub>K</sub> 變不負（Nernst 方程），靜止膜電位去極化、Na⁺ 通道失活增加，傳導變慢，嚴重時心電圖出現高尖 T 波、QRS 變寬。<strong>低血鉀</strong>雖使 E<sub>K</sub> 更負，卻降低 K⁺ 通道電導，再極化延遲、APD 拉長，易出現 U 波與心律不整。拖動 [K⁺]ₒ 滑桿比較靜止電位與 APD90。</p>
+<h3>通道阻斷劑概念（僅供教育）</h3>
+<p>Na⁺ 通道阻斷 → 0 期上升變慢、傳導變慢；Ca²⁺ 通道阻斷 → 高原期縮短、竇房結與房室結傳導變慢；K⁺ 通道阻斷 → APD/QT 拉長。本站滑桿只是概念示意，不對應任何特定藥物劑量。</p>
+</section>
+
+<section class="card">
+<h2>心律不整機制概念</h2>
+<h3>早期後去極化（EAD）與延遲後去極化（DAD）</h3>
+<p><strong>EAD</strong> 發生在再極化完成之前（2–3 期）：APD 過度拉長時，L 型 Ca²⁺ 通道可能重新開啟，在高原期上疊加一個去極化小波，若達閾值可觸發額外搏動，與 torsades de pointes 相關。試「K 通道阻斷（長 QT 示意）」預設看 APD 拉長。<strong>DAD</strong> 發生在再極化完成之後（4 期）：細胞內 Ca²⁺ 過載使 Na⁺/Ca²⁺ 交換器產生暫時性內向電流，膜電位被推向閾值（例如毛地黃中毒的教學情境）。兩者都屬於「觸發活動（triggered activity）」。</p>
+<h3>折返（reentry）與波長計算</h3>
+<p>折返需要三個條件：單向傳導阻斷、傳導夠慢、且迴路路徑長度大於「波長 λ = 傳導速度 × 不反應期」。用下方計算機調整參數（示意值）：</p>
+<div class="sliders">
+<label>傳導速度 CV：<output id="oCV"></output> cm/s
+<input type="range" id="sCV" min="5" max="120" step="1" value="60"></label>
+<label>有效不反應期 ERP：<output id="oERP"></output> ms
+<input type="range" id="sERP" min="80" max="400" step="5" value="250"></label>
+<label>迴路路徑長度：<output id="oPath"></output> cm
+<input type="range" id="sPath" min="2" max="40" step="0.5" value="12"></label>
+</div>
+<p id="reentryOut" style="font-weight:700"></p>
+</section>
+
+<section class="card">
+<h2>模型說明（誠實標示）</h2>
+<p>本模型為 Hodgkin–Huxley 風格的簡化常微分方程（靈感來自 ten Tusscher 等心室肌模型的結構，但大幅簡化）：狀態變數為膜電位 V 與 Na⁺（m,h）、Ca²⁺（d,f）、K⁺（x）、I<sub>f</sub>（y）閘門，電流 I = g·（閘門）·（V−E），以 RK4 數值積分（dt = 0.025 ms）。E<sub>K</sub> 由 Nernst 方程依 [K⁺]ₒ 計算（細胞內 K⁺ 假設 140 mmol/L）。未包含 I<sub>to</sub>、I<sub>Kr</sub>/I<sub>Ks</sub> 分離、Na⁺/Ca²⁺ 交換、肌漿網 Ca²⁺ 動力學與組織傳導，因此波形與數值僅供教學示意，不可與真實細胞或臨床數據直接對照。</p>
+</section>
+</main>
+<footer>
+<p>本站僅供教育用途，非醫療建議，不能用於診斷或治療。Educational only — not medical advice. 所有模擬數值為教學模型示意值。</p>
+<p>單一 HTML 檔案、無外部相依、可離線使用。</p>
+</footer>
+
+<script>
+'use strict';
+var sig=function(v,vh,k){return 1/(1+Math.exp(-(v-vh)/k));};
+function nernstK(Ko){return 26.7*Math.log(Ko/140);} // mV, 37°C approx RT/F
+
+function simulate(p){
+  p=p||{};
+  var cell=p.cell||'vent';
+  var Ko=(p.Ko!=null?p.Ko:4), naAvail=(p.naAvail!=null?p.naAvail:1),
+      caScale=(p.caScale!=null?p.caScale:1), kScale=(p.kScale!=null?p.kScale:1),
+      fScale=(p.fScale!=null?p.fScale:1);
+  var vent=cell==='vent';
+  var dur=p.dur||(vent?600:2200), dt=vent?0.025:0.05, stimAt=50;
+  var EK=nernstK(Ko), ENa=38, ECa=65, Ef=-20;
+  var gNa=(vent?7:0.3)*naAvail, gCa=0.30*caScale,
+      gK=(vent?0.30:0.14)*kScale*Math.pow(Ko/4,0.8),
+      gK1=vent?0.30*Math.sqrt(Ko/4):0.01,
+      gf=vent?0:0.13*fScale, gL=vent?0.045:0.035, EL=vent?-45:-52;
+  function currents(s){
+    var V=s[0],m=s[1],h=s[2],d=s[3],f=s[4],x=s[5],y=s[6];
+    return {
+      INa:gNa*m*m*m*h*(V-ENa),
+      ICa:gCa*d*f*(V-ECa),
+      IK:gK*x*(V-EK),
+      IK1:gK1/(1+Math.exp((V+72)/9))*(V-EK),
+      If:gf*y*(V-Ef),
+      IL:gL*(V-EL)
+    };
+  }
+  function deriv(s,t){
+    var V=s[0],c=currents(s);
+    var Istim=(vent&&t>=stimAt&&t<stimAt+2&&V<-40)?-55:0;
+    var tauM=0.06+0.25*Math.exp(-Math.pow((V+38)/18,2));
+    var tauH=1.2+9/(1+Math.exp((V+55)/8));
+    var tauD=1.5+6/(1+Math.exp((V+15)/10));
+    var tauF=vent?160+480/(1+Math.exp((V+30)/12)):50+170/(1+Math.exp((V+35)/12));
+    var tauX=vent?320+700/(1+Math.exp((V+10)/16)):220+500/(1+Math.exp((V+25)/16));
+    return [-(c.INa+c.ICa+c.IK+c.IK1+c.If+c.IL+Istim),
+      (sig(V,-38,6)-s[1])/tauM,
+      ((1-sig(V,-62,7))-s[2])/tauH,
+      (sig(V,vent?-12:-25,7)-s[3])/tauD,
+      ((1-sig(V,vent?-26:-38,8))-s[4])/tauF,
+      (sig(V,vent?-16:-22,vent?14:12)-s[5])/tauX,
+      ((1-sig(V,-72,8))-s[6])/350];
+  }
+  function step(s,t){
+    var k1=deriv(s,t),i,s2=[],s3=[],s4=[];
+    for(i=0;i<7;i++)s2[i]=s[i]+k1[i]*dt/2;
+    var k2=deriv(s2,t+dt/2);
+    for(i=0;i<7;i++)s3[i]=s[i]+k2[i]*dt/2;
+    var k3=deriv(s3,t+dt/2);
+    for(i=0;i<7;i++)s4[i]=s[i]+k3[i]*dt;
+    var k4=deriv(s4,t+dt);
+    var out=[];
+    for(i=0;i<7;i++)out[i]=s[i]+dt*(k1[i]+2*k2[i]+2*k3[i]+k4[i])/6;
+    return out;
+  }
+  var V0=vent?-86:-64;
+  var s=[V0,sig(V0,-38,6),1-sig(V0,-62,7),sig(V0,vent?-12:-25,7),
+         1-sig(V0,vent?-26:-38,8),vent?sig(V0,-16,14):0.35,1-sig(V0,-72,8)];
+  var t,i;
+  if(vent)for(t=-300;t<0;t+=dt)s=step(s,t); // equilibrate to resting potential
+  var rest=s[0];
+  var T=[],Vm=[],cNa=[],cCa=[],cK=[],cF=[];
+  var peak=-1e9,peakT=0,dvdtMax=0,prevV=s[0],upT=null,beats=[];
+  var sampleEvery=Math.round(0.5/dt),n=0;
+  for(t=0;t<=dur;t+=dt,n++){
+    var dv=(s[0]-prevV)/dt;
+    if(dv>dvdtMax)dvdtMax=dv;
+    if(s[0]>peak){peak=s[0];peakT=t;}
+    if(prevV<0&&s[0]>=0&&t>10)beats.push(t);
+    prevV=s[0];
+    if(n%sampleEvery===0){
+      var c=currents(s);
+      T.push(t);Vm.push(s[0]);cNa.push(c.INa);cCa.push(c.ICa);
+      cK.push(c.IK+c.IK1);cF.push(c.If);
+    }
+    s=step(s,t);
+  }
+  // APD measured from upstroke (first crossing of -40 mV upward after stimulus / first beat)
+  function apd(frac){
+    var thr=rest+frac*(peak-rest),start=null,j;
+    for(j=1;j<T.length;j++){
+      if(start===null&&Vm[j-1]< -40&&Vm[j]>=-40&&T[j]>10)start=T[j];
+      else if(start!==null&&T[j]>peakT&&Vm[j-1]>thr&&Vm[j]<=thr)return T[j]-start;
+    }
+    return null;
+  }
+  var rate=null;
+  if(beats.length>=2){
+    var iv=(beats[beats.length-1]-beats[0])/(beats.length-1);
+    rate=60000/iv;
+  }
+  return {cell:cell,Ko:Ko,ek:EK,rest:rest,peak:peak,peakT:peakT,
+    apd90:apd(0.10),apd50:apd(0.50),dvdtMax:dvdtMax,rateBpm:rate,beats:beats.length,
+    t:T,V:Vm,currents:{INa:cNa,ICa:cCa,IK:cK,If:cF}};
+}
+
+function wavelength(cvCmS,erpMs){return cvCmS*erpMs/1000;} // cm
+function reentryPossible(cvCmS,erpMs,pathCm){return pathCm>wavelength(cvCmS,erpMs);}
+
+var PRESETS=[
+ {id:'normal',label:'正常心室肌',params:{cell:'vent'},note:'正常示意：靜止電位約 −87 mV，0 期由 I_Na 快速去極化，2 期高原由 I_Ca,L 與 K⁺ 外流平衡。'},
+ {id:'hypok',label:'低血鉀 [K⁺]ₒ 2.8',params:{cell:'vent',Ko:2.8},note:'低血鉀示意：E_K 更負、靜止電位更負，但 K⁺ 電導下降使再極化延遲、APD 拉長（U 波／心律不整風險的概念）。'},
+ {id:'hyperk',label:'高血鉀 [K⁺]ₒ 6.5',params:{cell:'vent',Ko:6.5},note:'高血鉀示意：靜止電位去極化（變不負），Na⁺ 通道可用率下降、傳導變慢；APD 縮短。'},
+ {id:'nablock',label:'Na 通道阻斷 55%',params:{cell:'vent',naAvail:0.45},note:'Na⁺ 通道阻斷示意：0 期上升速率 dV/dt_max 下降，傳導速度變慢（概念示意，不對應特定藥物）。'},
+ {id:'cablock',label:'Ca 通道阻斷 65%',params:{cell:'vent',caScale:0.35},note:'L 型 Ca²⁺ 通道阻斷示意：高原期縮短、APD 縮短，收縮力概念上下降。'},
+ {id:'kblock',label:'K 通道阻斷（長 QT 示意）',params:{cell:'vent',kScale:0.35},note:'K⁺ 通道阻斷示意：再極化延遲、APD 明顯拉長，EAD 與 torsades 風險上升的概念。'},
+ {id:'pace',label:'竇房結節律點',params:{cell:'pace'},note:'節律點示意：無穩定靜止電位，4 期由 I_f 緩慢去極化，0 期由 I_Ca,L 驅動，自發產生節律。'},
+ {id:'ifblock',label:'節律點 + If 阻斷',params:{cell:'pace',fScale:0.3},note:'I_f 阻斷示意：4 期去極化斜率變緩，自發心率下降（概念示意）。'}
+];
+
+var state={preset:'normal',params:Object.assign({},PRESETS[0].params),result:null,baseline:null};
+
+function $(id){return document.getElementById(id);}
+function fmt(x,d){return x==null||!isFinite(x)?'—':x.toFixed(d==null?0:d);}
+
+function drawAxes(ctx,W,H,xMax,yMin,yMax,xLabel,yLabel){
+  var L=56,R=14,Tp=14,B=38,pw=W-L-R,ph=H-Tp-B;
+  ctx.strokeStyle='#2c3a55';ctx.fillStyle='#9fb0c9';ctx.font='12px system-ui';
+  ctx.lineWidth=1;
+  var i,gy;
+  for(i=0;i<=4;i++){gy=yMin+(yMax-yMin)*i/4;var y=Tp+ph-(gy-yMin)/(yMax-yMin)*ph;
+    ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(L+pw,y);ctx.stroke();
+    ctx.fillText(String(Math.round(gy)),8,y+4);}
+  for(i=0;i<=5;i++){var gx=xMax*i/5,x=L+gx/xMax*pw;
+    ctx.fillText(String(Math.round(gx)),x-8,H-20);}
+  ctx.fillText(xLabel,L+pw-70,H-4);
+  ctx.save();ctx.translate(14,Tp+ph/2);ctx.rotate(-Math.PI/2);
+  ctx.fillText(yLabel,-30,0);ctx.restore();
+  return {L:L,T:Tp,pw:pw,ph:ph,
+    X:function(v){return L+v/xMax*pw;},
+    Y:function(v){return Tp+ph-(v-yMin)/(yMax-yMin)*ph;}};
+}
+function plotLine(ctx,ax,t,ys,color,dash,yClip){
+  ctx.strokeStyle=color;ctx.lineWidth=2.2;ctx.setLineDash(dash||[]);
+  ctx.beginPath();
+  for(var i=0;i<t.length;i++){
+    var y=ys[i];if(yClip)y=Math.max(yClip[0],Math.min(yClip[1],y));
+    var px=ax.X(t[i]),py=ax.Y(y);
+    if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+  }
+  ctx.stroke();ctx.setLineDash([]);
+}
+function drawAP(){
+  var c=$('apCanvas');if(!c||!c.getContext)return;
+  var ctx=c.getContext('2d');if(!ctx)return;
+  var r=state.result,xMax=r.t[r.t.length-1];
+  ctx.clearRect(0,0,c.width,c.height);
+  var ax=drawAxes(ctx,c.width,c.height,xMax,-110,60,'時間 (ms)','Vm (mV)');
+  if($('chkBase').checked&&state.baseline&&r.cell==='vent')
+    plotLine(ctx,ax,state.baseline.t,state.baseline.V,'#8a97ad',[6,5]);
+  plotLine(ctx,ax,r.t,r.V,'#ff5d73');
+  // phase labels (illustrative positions)
+  ctx.fillStyle='#ffd166';ctx.font='bold 15px system-ui';
+  var labels=[];
+  if(r.cell==='vent'&&r.apd90){
+    var up=50;
+    labels=[['4',18,r.rest],['0',up+8,0],['1',up+26,r.peak-14],
+            ['2',up+r.apd90*0.45,8],['3',up+r.apd90*0.92,-45],['4',up+r.apd90+70,r.rest]];
+  }else if(r.cell==='pace'){
+    labels=[['4',300,-58],['0',640,-5],['3',760,-35]];
+  }
+  labels.forEach(function(L){ctx.fillText(L[0],ax.X(L[1]),ax.Y(L[2])-6);});
+}
+function drawCurrents(){
+  var c=$('curCanvas');if(!c||!c.getContext)return;
+  var ctx=c.getContext('2d');if(!ctx)return;
+  var r=state.result,xMax=r.t[r.t.length-1];
+  ctx.clearRect(0,0,c.width,c.height);
+  var ax=drawAxes(ctx,c.width,c.height,xMax,-8,8,'時間 (ms)','電流 (pA/pF, 示意)');
+  ctx.strokeStyle='#54678a';ctx.beginPath();
+  ctx.moveTo(ax.L,ax.Y(0));ctx.lineTo(ax.L+ax.pw,ax.Y(0));ctx.stroke();
+  plotLine(ctx,ax,r.t,r.currents.INa,'#4cc9f0',null,[-8,8]);
+  plotLine(ctx,ax,r.t,r.currents.ICa,'#ffd166',null,[-8,8]);
+  plotLine(ctx,ax,r.t,r.currents.IK,'#80ed99',null,[-8,8]);
+  if(r.cell==='pace')plotLine(ctx,ax,r.t,r.currents.If,'#f72585',null,[-8,8]);
+}
+function render(){
+  var r=simulate(state.params);state.result=r;
+  $('oKo').textContent=fmt(state.params.Ko!=null?state.params.Ko:4,1);
+  $('oNa').textContent=Math.round((state.params.naAvail!=null?state.params.naAvail:1)*100);
+  $('oCa').textContent=Math.round((state.params.caScale!=null?state.params.caScale:1)*100);
+  $('oK').textContent=Math.round((state.params.kScale!=null?state.params.kScale:1)*100);
+  var stats=[
+    [fmt(r.rest)+' mV',r.cell==='pace'?'起始電位（示意）':'靜止膜電位（示意）'],
+    [fmt(r.peak)+' mV','峰值電位（示意）'],
+    [fmt(r.apd90)+' ms','APD90（示意）'],
+    [fmt(r.apd50)+' ms','APD50（示意）'],
+    [fmt(r.dvdtMax)+' V/s','dV/dt_max（示意）'],
+    [fmt(r.ek)+' mV','E_K（Nernst）']
+  ];
+  if(r.cell==='pace')stats.push([fmt(r.rateBpm)+' bpm','自發心率（示意）']);
+  $('stats').innerHTML=stats.map(function(s){
+    return '<div class="stat"><b>'+s[0]+'</b><span>'+s[1]+'</span></div>';}).join('');
+  drawAP();drawCurrents();
+}
+function applyPreset(id){
+  var p=null,i;
+  for(i=0;i<PRESETS.length;i++)if(PRESETS[i].id===id)p=PRESETS[i];
+  if(!p)return null;
+  state.preset=id;state.params=Object.assign({},p.params);
+  $('sKo').value=state.params.Ko!=null?state.params.Ko:4;
+  $('sNa').value=Math.round((state.params.naAvail!=null?state.params.naAvail:1)*100);
+  $('sCa').value=Math.round((state.params.caScale!=null?state.params.caScale:1)*100);
+  $('sK').value=Math.round((state.params.kScale!=null?state.params.kScale:1)*100);
+  var btns=$('presets').children;
+  for(i=0;i<btns.length;i++)btns[i].className=btns[i].dataset.id===id?'on':'';
+  $('note').textContent=p.note;
+  render();
+  return state.result;
+}
+function sliderChanged(){
+  state.params.Ko=parseFloat($('sKo').value);
+  state.params.naAvail=parseFloat($('sNa').value)/100;
+  state.params.caScale=parseFloat($('sCa').value)/100;
+  state.params.kScale=parseFloat($('sK').value)/100;
+  render();
+}
+function reentryRender(){
+  var cv=parseFloat($('sCV').value),erp=parseFloat($('sERP').value),path=parseFloat($('sPath').value);
+  $('oCV').textContent=cv;$('oERP').textContent=erp;$('oPath').textContent=path;
+  var lam=wavelength(cv,erp),ok=reentryPossible(cv,erp,path);
+  $('reentryOut').textContent='波長 λ = '+cv+' cm/s × '+erp+' ms = '+lam.toFixed(1)+' cm；路徑 '+path+' cm '+
+    (ok?'＞ λ：依此簡化條件，折返「可能」維持（仍需單向阻斷等條件，示意）。'
+       :'≤ λ：波前會撞上自身不反應尾巴，折返難以維持（示意）。');
+}
+function init(){
+  var box=$('presets');
+  PRESETS.forEach(function(p){
+    var b=document.createElement('button');
+    b.textContent=p.label;b.dataset.id=p.id;b.type='button';
+    b.addEventListener('click',function(){applyPreset(p.id);});
+    box.appendChild(b);
+  });
+  ['sKo','sNa','sCa','sK'].forEach(function(id){
+    $(id).addEventListener('input',sliderChanged);});
+  $('chkBase').addEventListener('change',drawAP);
+  ['sCV','sERP','sPath'].forEach(function(id){
+    $(id).addEventListener('input',reentryRender);});
+  state.baseline=simulate({cell:'vent'});
+  applyPreset('normal');
+  reentryRender();
+}
+window.__app={simulate:simulate,nernstK:nernstK,wavelength:wavelength,
+  reentryPossible:reentryPossible,PRESETS:PRESETS,applyPreset:applyPreset,state:state};
+if(document.getElementById('presets'))init();
+else document.addEventListener('DOMContentLoaded',init);
+</script>
+</body>
+</html>
